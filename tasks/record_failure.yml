@@ -1,0 +1,32 @@
+---
+- name: Save this server's failure for the final report
+  ansible.builtin.set_fact:
+    server_failure:
+      server: "{{ inventory_hostname }}"
+      status: "{{ 'UNREACHABLE' if connection_step is defined else 'FAILED' }}"
+      playbook: "{{ source_playbook }}"
+      step: "{{ connection_step if connection_step is defined else ansible_failed_task.name }}"
+      log: |
+        {% if hide_output or detail.get('censored') or detail.get('_ansible_no_log') %}
+        Output hidden for this step.
+        {% else %}
+        {% for key in log_keys if detail.get(key) is not none and detail.get(key) != '' %}
+        {{ key }}: {{ detail[key] | string | truncate(3000, true, ' ... [truncated]', 0) }}
+        {% endfor %}
+        {% for item in detail.get('results', []) if item is mapping and (item.get('failed') or item.get('unreachable')) %}
+        Failed loop result {{ loop.index }}:
+        {% if item.get('censored') or item.get('_ansible_no_log') %}
+        Output hidden for this item.
+        {% else %}
+        {% for key in log_keys if item.get(key) is not none and item.get(key) != '' %}
+        {{ key }}: {{ item[key] | string | truncate(3000, true, ' ... [truncated]', 0) }}
+        {% endfor %}
+        {% endif %}
+        {% endfor %}
+        {% endif %}
+  vars:
+    detail: "{{ step_output if connection_step is defined else ansible_failed_result }}"
+    hide_output: >-
+      {{ redact_report | default(false) or
+         (connection_step is not defined and ansible_failed_task.no_log | default(false)) }}
+    log_keys: [rc, msg, stdout, stderr, module_stdout, module_stderr]
