@@ -1,0 +1,11 @@
+---
+requested_servers:
+  - db01
+  - db02
+  - db03
+
+smtp_host: smtp.example.com
+smtp_port: 587
+mail_from: ansible@example.com
+mail_to:
+  - dba-team@example.com

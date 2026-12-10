@@ -1,0 +1,29 @@
+---
+- name: Verify the database service
+  hosts: "{{ requested_servers }}"
+  gather_facts: false
+  ignore_unreachable: true
+  vars:
+    source_playbook: 02_verify_service.yml
+  tasks:
+    - name: Run the service check while this server is healthy
+      when: server_failure is not defined
+      block:
+        - name: &service_step Check that SQL Server is active
+          ansible.builtin.command:
+            argv:
+              - systemctl
+              - is-active
+              - "{{ db_service | default('mssql-server') }}"
+          changed_when: false
+          register: step_output
+
+        - name: Capture a connection failure
+          ansible.builtin.import_tasks: tasks/record_failure.yml
+          vars:
+            connection_step: *service_step
+          when: step_output is unreachable
+
+      rescue:
+        - name: Capture the failed task and its output
+          ansible.builtin.import_tasks: tasks/record_failure.yml

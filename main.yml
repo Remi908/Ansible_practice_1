@@ -1,0 +1,48 @@
+---
+- name: Run prechecks on the requested servers
+  ansible.builtin.import_playbook: 01_prechecks.yml
+
+- name: Verify SQL Server on servers that passed prechecks
+  ansible.builtin.import_playbook: 02_verify_service.yml
+
+- name: Report the results of this request
+  hosts: "{{ requested_servers }}"
+  gather_facts: false
+  strategy: linear
+  vars:
+    failures: >-
+      {{ ansible_play_hosts_all | map('extract', hostvars)
+         | selectattr('server_failure', 'defined')
+         | map(attribute='server_failure') | list }}
+  tasks:
+    - name: Show the outcome for this server
+      ansible.builtin.debug:
+        msg: "{{ server_failure | default({'server': inventory_hostname, 'status': 'SUCCESS'}) }}"
+
+    - name: Send one email listing all failed servers
+      community.general.mail:
+        host: "{{ smtp_host }}"
+        port: "{{ smtp_port | default(587) }}"
+        secure: starttls
+        username: "{{ smtp_username | default(omit) }}"
+        password: "{{ smtp_password | default(omit) }}"
+        from: "{{ mail_from }}"
+        to: "{{ mail_to }}"
+        subject: "[Ansible] {{ failures | length }} of {{ ansible_play_hosts_all | length }} servers failed"
+        body: |
+          Successful servers: {{ ansible_play_hosts_all | difference(failures | map(attribute='server') | list) | sort | join(', ') or '(none)' }}
+          {% for failure in failures %}
+
+          Server: {{ failure.server }} ({{ failure.status }})
+          Playbook: {{ failure.playbook }}
+          Step: {{ failure.step }}
+          {{ failure.log }}
+          {% endfor %}
+      delegate_to: localhost
+      run_once: true
+      when: failures | length > 0
+
+    - name: Mark affected servers failed in the job recap
+      ansible.builtin.fail:
+        msg: "{{ server_failure.status }} at {{ server_failure.playbook }} / {{ server_failure.step }}"
+      when: server_failure is defined

@@ -1,0 +1,39 @@
+---
+- name: Check the requested database servers
+  hosts: "{{ requested_servers }}"
+  gather_facts: false
+  ignore_unreachable: true
+  vars:
+    source_playbook: 01_prechecks.yml
+  tasks:
+    - name: Run prechecks while this server is healthy
+      when: server_failure is not defined
+      block:
+        - name: &connect_step Verify Ansible can connect
+          ansible.builtin.ping:
+          register: step_output
+
+        - name: Capture a connection failure
+          ansible.builtin.import_tasks: tasks/record_failure.yml
+          vars:
+            connection_step: *connect_step
+          when: step_output is unreachable
+
+        - name: &disk_step Check the backup directory filesystem
+          ansible.builtin.command:
+            argv:
+              - df
+              - -Pk
+              - "{{ backup_directory | default('/var/opt/mssql/backup') }}"
+          changed_when: false
+          register: step_output
+
+        - name: Capture a connection failure
+          ansible.builtin.import_tasks: tasks/record_failure.yml
+          vars:
+            connection_step: *disk_step
+          when: step_output is unreachable
+
+      rescue:
+        - name: Capture the failed task and its output
+          ansible.builtin.import_tasks: tasks/record_failure.yml
